@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05070c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Panoramic 360° Viewer · Gyro Recorder</title>
+<style>
+:root{
+  --acc:#4de0c4; --rec:#ff3b52; --glass:rgba(12,16,26,.58); --bd:rgba(255,255,255,.15);
+  --tx:#eef2f8; --mut:#9aa6b8; --warn:#ffc857;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#05070c;color:var(--tx);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+
+/* ---------- Stage / frame ---------- */
+#stage{position:fixed;inset:0;display:grid;place-items:center;touch-action:none;cursor:grab;
+  background:radial-gradient(ellipse at 50% 40%,#0e1422 0%,#05070c 70%)}
+#stage:active{cursor:grabbing}
+#frame{position:relative;background:#000;overflow:hidden;
+  box-shadow:0 0 0 1px rgba(255,255,255,.1),0 24px 70px rgba(0,0,0,.65)}
+#frame.rec{box-shadow:0 0 0 3px var(--rec),0 0 36px rgba(255,59,82,.45)}
+#gl{display:block;width:100%;height:100%;touch-action:none}
+#count{position:absolute;inset:0;display:none;place-items:center;font-size:min(34vw,160px);font-weight:800;
+  color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.7);pointer-events:none}
+#count.show{display:grid}
+#frameTag{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;letter-spacing:.05em;
+  padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;pointer-events:none;opacity:.85}
+
+/* ---------- Overlay UI ---------- */
+.ui{position:fixed;left:0;right:0;z-index:10;pointer-events:none}
+.ui>*{pointer-events:auto}
+#top{top:0;display:flex;align-items:center;gap:8px;
+  padding:calc(env(safe-area-inset-top) + 10px) 12px 28px;
+  background:linear-gradient(rgba(0,0,0,.6),transparent);pointer-events:none}
+#bottom{bottom:0;display:flex;flex-direction:column;align-items:center;gap:10px;
+  padding:30px 12px calc(env(safe-area-inset-bottom) + 12px);
+  background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none}
+.hideable{transition:opacity .25s,transform .25s}
+body.clean .hideable{opacity:0;transform:translateY(8px);pointer-events:none!important}
+.spacer{flex:1}
+
+.btn{appearance:none;-webkit-appearance:none;border:1px solid var(--bd);background:var(--glass);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--tx);font:inherit;
+  font-size:13px;font-weight:600;border-radius:14px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;
+  transition:transform .12s,background .2s,border-color .2s,opacity .2s}
+.btn:active{transform:scale(.95)}
+.btn:disabled{opacity:.38;pointer-events:none}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#04201b}
+.btn.ghost{background:rgba(255,255,255,.07)}
+
+.chip{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border-radius:999px;font-size:12px;font-weight:600;
+  background:var(--glass);border:1px solid var(--bd);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#6b7688}
+.dot.wait{background:var(--warn);animation:blink 1s infinite}
+.dot.on{background:#38e08a;box-shadow:0 0 8px #38e08a}
+.dot.err{background:var(--rec)}
+.chip.rec{border-color:var(--rec);color:#fff;background:rgba(255,59,82,.28)}
+.chip.rec .dot{background:var(--rec);animation:blink .9s infinite}
+@keyframes blink{50%{opacity:.3}}
+
+.seg{display:flex;gap:6px;width:100%;max-width:340px}
+.seg .btn{flex:1;flex-direction:column;gap:1px;padding:7px 4px;border-radius:12px;line-height:1.15}
+.seg .btn b{font-size:14px}
+.seg .btn small{font-size:10px;color:var(--mut);font-weight:500}
+.seg .btn.on{border-color:var(--acc);background:rgba(77,224,196,.16);color:var(--acc)}
+.seg .btn.on small{color:var(--acc);opacity:.85}
+
+#btnRec{width:100%;max-width:340px;height:54px;border-radius:999px;font-size:15px;letter-spacing:.07em;font-weight:800;
+  background:var(--rec);border-color:rgba(255,255,255,.35);color:#fff;
+  box-shadow:0 6px 24px rgba(255,59,82,.4)}
+#btnRec .ic{width:16px;height:16px;border-radius:50%;background:#fff;flex:none;transition:border-radius .2s}
+#btnRec.active{background:#1b1f2b;border-color:var(--rec);animation:pulse 1.4s infinite}
+#btnRec.active .ic{border-radius:4px;background:var(--rec)}
+@keyframes pulse{50%{box-shadow:0 0 0 7px rgba(255,59,82,.25)}}
+
+.tools{display:flex;gap:8px;width:100%;max-width:340px}
+.tool{flex:1;flex-direction:column;gap:4px;padding:9px 2px;font-size:11px;min-width:0}
+.tool.on{border-color:var(--acc);color:var(--acc);background:rgba(77,224,196,.15)}
+
+/* ---------- Empty state / loading / toast ---------- */
+#empty{position:fixed;inset:0;z-index:8;display:grid;place-items:center;padding:20px;pointer-events:none}
+#empty .card{pointer-events:auto;width:min(420px,100%);text-align:center;padding:28px 22px;border-radius:26px;
+  background:rgba(14,19,31,.78);border:1px solid var(--bd);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#empty h1{margin:12px 0 6px;font-size:22px}
+#empty p{margin:0 0 20px;color:var(--mut);font-size:14px;line-height:1.5}
+#empty .globe{width:64px;height:64px;color:var(--acc);stroke-width:1.4}
+#empty .row{display:flex;flex-direction:column;gap:10px}
+#empty .btn{padding:14px;font-size:15px;border-radius:16px}
+#fatal{color:var(--warn);font-size:13px;margin-top:12px}
+#drop{position:fixed;inset:10px;z-index:60;border:3px dashed var(--acc);border-radius:24px;background:rgba(77,224,196,.12);
+  display:none;place-items:center;font-size:20px;font-weight:700;pointer-events:none}
+#drop.show{display:grid}
+
+#loading{position:fixed;inset:0;z-index:70;background:rgba(3,5,9,.72);display:none;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;font-size:15px}
+#loading.show{display:flex}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 64px);z-index:90;transform:translate(-50%,-14px);
+  max-width:min(92vw,420px);padding:11px 16px;border-radius:14px;background:rgba(20,26,40,.96);border:1px solid var(--bd);
+  font-size:13px;line-height:1.4;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- Settings sheet ---------- */
+#scrim{position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .25s}
+#scrim.show{opacity:1;pointer-events:auto}
+#sheet{position:fixed;left:50%;bottom:0;z-index:30;width:min(100%,560px);max-height:84dvh;max-height:84vh;overflow:auto;
+  transform:translate(-50%,105%);transition:transform .3s cubic-bezier(.2,.8,.2,1);
+  background:rgba(15,19,30,.97);border:1px solid var(--bd);border-bottom:0;border-radius:24px 24px 0 0;
+  padding:10px 18px calc(env(safe-area-inset-bottom) + 18px)}
+#sheet.open{transform:translate(-50%,0)}
+#sheet .grab{width:44px;height:5px;border-radius:9px;background:rgba(255,255,255,.2);margin:0 auto 10px}
+#sheet h2{margin:6px 0 4px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:14px}
+.field:last-child{border-bottom:0}
+.field output{color:var(--acc);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.field input[type=range]{flex:1;max-width:200px;accent-color:var(--acc)}
+select{background:#1a2132;color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px}
+.note{font-size:12px;color:var(--mut);line-height:1.5;padding:6px 0}
+.note b{color:var(--tx);font-weight:600}
+
+/* ---------- Modals ---------- */
+.modal{position:fixed;inset:0;z-index:50;background:rgba(3,5,9,.96);display:none;flex-direction:column;align-items:center;
+  gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px)}
+.modal.open{display:flex}
+.modal h3{margin:0;font-size:16px}
+.modal .media{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+.modal video,.modal img{max-width:100%;max-height:100%;border-radius:14px;object-fit:contain;background:#000;
+  box-shadow:0 10px 40px rgba(0,0,0,.6);-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+.modal .meta{font-size:12px;color:var(--mut);text-align:center}
+.modal .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:520px}
+.modal .actions .btn{flex:1 1 140px;padding:13px 12px;font-size:14px}
+</style>
+</head>
+<body>
+
+<!-- Render stage: the frame always has the selected output aspect ratio (WYSIWYG for recording) -->
+<div id="stage">
+  <div id="frame">
+    <canvas id="gl"></canvas>
+    <div id="count"></div>
+    <div id="frameTag">9:16</div>
+  </div>
+</div>
+
+<!-- Empty state -->
+<div id="empty">
+  <div class="card">
+    <svg class="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 7.5h15M4.5 16.5h15"/></svg>
+    <h1>360° Panorama Recorder</h1>
+    <p>Load an equirectangular panorama, look around by moving your phone, and record your movement as a video.</p>
+    <div class="row">
+      <button class="btn primary" id="btnPick">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>
+        Choose panorama image
+      </button>
+      <button class="btn ghost" id="btnDemo">Try the demo panorama</button>
+    </div>
+    <div id="fatal" hidden></div>
+  </div>
+</div>
+
+<!-- Top bar -->
+<header id="top" class="ui">
+  <button class="btn hideable" id="btnOpen" style="pointer-events:auto" title="Open or replace panorama">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>
+    <span>Image</span>
+  </button>
+  <div class="spacer"></div>
+  <div class="chip rec" id="recChip" hidden style="pointer-events:auto"><span class="dot"></span><span>REC <span id="recTime">00:00</span></span></div>
+  <div class="chip hideable" id="sensorChip" style="pointer-events:auto"><span class="dot" id="sensorDot"></span><span id="sensorText">Gyro off</span></div>
+</header>
+
+<!-- Bottom controls -->
+<footer id="bottom" class="ui">
+  <div class="seg hideable" id="aspectRow" role="group" aria-label="Video aspect ratio">
+    <button class="btn on" data-ar="9:16"><b>9:16</b><small>Vertical</small></button>
+    <button class="btn" data-ar="4:5"><b>4:5</b><small>Portrait</small></button>
+    <button class="btn" data-ar="16:9"><b>16:9</b><small>Horizontal</small></button>
+  </div>
+
+  <button class="btn" id="btnRec"><span class="ic"></span><span id="recLabel">START RECORDING</span></button>
+
+  <div class="tools hideable">
+    <button class="btn tool" id="btnGyro" title="Enable gyroscope control">
+      <svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="14" rx="2"/><path d="M4 20c2.5 1.5 5 2 8 2s5.500-.5 8-2M18.500 18.500L20 20l-1.500 1.500M5.500 18.500L4 20l1.500 1.500"/></svg>
+      <span>Gyro</span>
+    </button>
+    <button class="btn tool" id="btnCal" title="Calibrate: current direction becomes the image center">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.500"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
+      <span>Calibrate</span>
+    </button>
+    <button class="btn tool" id="btnShot" title="Capture screenshot">
+      <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg>
+      <span>Screenshot</span>
+    </button>
+    <button class="btn tool" id="btnSettings" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+      <span>Settings</span>
+    </button>
+  </div>
+</footer>
+
+<!-- Settings sheet -->
+<div id="scrim"></div>
+<section id="sheet" aria-label="Settings">
+  <div class="grab"></div>
+  <h2>Panorama</h2>
+  <div class="note" id="imgInfo">No image loaded.</div>
+  <div class="field"><span>Image file</span><button class="btn ghost" id="btnReplace">Choose image…</button></div>
+  <div class="field"><span>Field of view</span><input type="range" id="fov" min="50" max="130" step="1" value="115"><output id="fovOut">115°</output></div>
+  <div class="note">FOV applies to the longer side of the frame, so 16:9 stays natural. Pinch or scroll on the view to zoom.</div>
+
+  <h2>Gyroscope</h2>
+  <div class="field"><span>Smoothing</span><input type="range" id="smooth" min="0" max="100" step="1" value="40"><output id="smoothOut">40%</output></div>
+
+  <h2>Recording</h2>
+  <div class="field"><span>Resolution</span>
+    <select id="res"><option value="720">720p (HD)</option><option value="1080" selected>1080p (Full HD)</option></select></div>
+  <div class="field"><span>Frame rate</span>
+    <select id="fps"><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></div>
+  <div class="field"><span>Start countdown</span>
+    <select id="cd"><option value="0" selected>Off</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></div>
+  <div class="note" id="sysInfo"></div>
+  <div class="field"><span></span><button class="btn primary" id="btnSheetClose">Done</button></div>
+</section>
+
+<!-- Video preview modal -->
+<div class="modal" id="videoModal">
+  <h3>Your recording</h3>
+  <div class="media"><video id="preview" playsinline controls loop muted></video></div>
+  <div class="meta" id="videoMeta"></div>
+  <div class="actions">
+    <button class="btn primary" id="btnDlVideo">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>DOWNLOAD VIDEO</button>
+    <button class="btn" id="btnShareVideo" hidden>Share…</button>
+    <button class="btn ghost" id="btnCloseVideo">Close</button>
+  </div>
+  <div class="meta">Download before closing — closing discards the recording.</div>
+</div>
+
+<!-- Screenshot modal -->
+<div class="modal" id="shotModal">
+  <h3>Screenshot</h3>
+  <div class="media"><img id="shotImg" alt="Panorama screenshot"></div>
+  <div class="meta" id="shotMeta"></div>
+  <div class="actions">
+    <button class="btn primary" id="btnCopyShot">Copy screenshot</button>
+    <button class="btn" id="btnDlShot">Download</button>
+    <button class="btn ghost" id="btnCloseShot">Close</button>
+  </div>
+</div>
+
+<div id="loading"><div class="spin"></div><div id="loadingText">Loading…</div></div>
+<div id="drop">Drop panorama image here</div>
+<div id="toast" role="status"></div>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/*,.jpg,.jpeg,.png,.webp" hidden>
+
+<script>
+'use strict';
+/* =====================================================================
+   Panoramic 360° viewer — direct WebGL, gyroscope control, MediaRecorder
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180;
+const canvas = $('gl'), frameEl = $('frame');
+const ua = navigator.userAgent || '';
+const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMobile = isIOS || /Android|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+
+const AR = { '9:16': { w: 9, h: 16 }, '4:5': { w: 4, h: 5 }, '16:9': { w: 16, h: 9 } };
+const S = { ar: '9:16', fov: 115, res: 1080, fps: 30, countdown: 0, smooth: 40, hasImage: false, source: null };
+let recState = 'idle'; // idle | countdown | recording | finalizing
+let needsRender = true;
+
+/* ---------------- Utilities ---------------- */
+let toastTimer;
+function toast(msg, ms = 3200) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = ms => { const s = Math.floor(ms / 1000); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); };
+function stamp() { const d = new Date(); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()); }
+function showLoading(t) { $('loadingText').textContent = t; $('loading').classList.add('show'); }
+function hideLoading() { $('loading').classList.remove('show'); }
+function downloadURL(url, name) {
+  const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------------- Quaternion / matrix math ([x,y,z,w]) ---------------- */
+const qMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qAxis = (x, y, z, ang) => { const s = Math.sin(ang / 2); return [x * s, y * s, z * s, Math.cos(ang / 2)]; };
+const qDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+function qNorm(q) { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; }
+function qEulerYXZ(x, y, z) { // same convention as three.js 'YXZ'
+  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2);
+  const s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+  return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3];
+}
+function qRot(q, v) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+// Heading θ (0 = image center, increases toward the right / +X). Robust when looking up/down.
+function headingOf(q) {
+  const f = qRot(q, [0, 0, -1]);
+  if (Math.abs(f[1]) < 0.85) return Math.atan2(f[0], -f[2]);
+  const u = qRot(q, [0, 1, 0]);
+  return f[1] < 0 ? Math.atan2(u[0], -u[2]) : Math.atan2(-u[0], u[2]);
+}
+function viewMatrix(q) { // inverse rotation (camera sits at the sphere centre)
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const x2 = x + x, y2 = y + y, z2 = z + z;
+  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+  const r0 = 1 - (yy + zz), r1 = xy + wz, r2 = xz - wy, r4 = xy - wz, r5 = 1 - (xx + zz), r6 = yz + wx, r8 = xz + wy, r9 = yz - wx, r10 = 1 - (xx + yy);
+  return new Float32Array([r0, r4, r8, 0, r1, r5, r9, 0, r2, r6, r10, 0, 0, 0, 0, 1]); // transpose
+}
+function perspective(fovy, a, n, f) {
+  const t = 1 / Math.tan(fovy / 2), nf = 1 / (n - f);
+  return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]);
+}
+function mul4(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s;
+  }
+  return o;
+}
+
+/* =====================================================================
+   WebGL
+   ===================================================================== */
+const VS = `
+attribute vec2 aUV;
+uniform mat4 uMVP;
+uniform float uLatSpan;
+varying vec2 vUV;
+const float PI = 3.14159265358979;
+void main(){
+  // Longitude: u=0.5 -> forward (-Z). u grows toward +X (the viewer's right) => NO mirroring.
+  float th = (aUV.x - 0.5) * 2.0 * PI;
+  float ph = (0.5 - aUV.y) * uLatSpan;       // v=0 is the TOP row of the image
+  vec3 p = vec3(sin(th) * cos(ph), sin(ph), -cos(th) * cos(ph));
+  vUV = aUV;
+  gl_Position = uMVP * vec4(p * 10.0, 1.0);
+}`;
+const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTex;
+varying vec2 vUV;
+void main(){ gl_FragColor = vec4(texture2D(uTex, vUV).rgb, 1.0); }`;
+
+let gl = null, isGL2 = false, prog = null, uni = {}, aUV = -1, vbo = null, ibo = null, indexCount = 0;
+let tex = null, texInfo = null, latSpan = Math.PI, maxTex = 4096, maxDim = 4096, anisoExt = null, maxAniso = 1, ctxLost = false;
+const PIXEL_BUDGET = isMobile ? 8192 * 4096 : 16384 * 8192; // practical GPU-memory ceiling
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader error: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function createContext() {
+  const opts = { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false };
+  gl = canvas.getContext('webgl2', opts); isGL2 = !!gl;
+  if (!gl) gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+  if (!gl) throw new Error('WebGL is not available in this browser.');
+}
+function setupGL() {
+  const vs = compile(gl.VERTEX_SHADER, VS), fs = compile(gl.FRAGMENT_SHADER, FS);
+  prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Program link error: ' + gl.getProgramInfoLog(prog));
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  uni = { mvp: gl.getUniformLocation(prog, 'uMVP'), lat: gl.getUniformLocation(prog, 'uLatSpan'), tex: gl.getUniformLocation(prog, 'uTex') };
+  aUV = gl.getAttribLocation(prog, 'aUV');
+
+  // Sphere grid in (u,v) space; positions are computed in the vertex shader.
+  const LON = 192, LAT = 96, verts = new Float32Array((LON + 1) * (LAT + 1) * 2); let p = 0;
+  for (let j = 0; j <= LAT; j++) for (let i = 0; i <= LON; i++) { verts[p++] = i / LON; verts[p++] = j / LAT; }
+  const idx = new Uint16Array(LON * LAT * 6); p = 0;
+  for (let j = 0; j < LAT; j++) for (let i = 0; i < LON; i++) {
+    const a = j * (LON + 1) + i, b = a + LON + 1;
+    idx[p++] = a; idx[p++] = b; idx[p++] = a + 1; idx[p++] = a + 1; idx[p++] = b; idx[p++] = b + 1;
+  }
+  indexCount = idx.length;
+  vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+  ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+  // Hardware limits (explicit detection)
+  maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS), rb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+  maxDim = Math.min(vp[0], vp[1], rb);
+  anisoExt = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+  maxAniso = anisoExt ? gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+}
+
+/* ---------------- Camera state ---------------- */
+const view = { yaw: 0, pitch: 0, yawOff: 0 };
+const gyro = { active: false, have: false, qTarget: [0, 0, 0, 1], qCur: [0, 0, 0, 1], tau: 0.05 };
+const Q_CAM = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]; // camera looks out the back of the device
+function cameraQuat() {
+  if (gyro.active && gyro.have) return qMul(qAxis(0, 1, 0, -view.yawOff), gyro.qCur);
+  return qMul(qAxis(0, 1, 0, -view.yaw), qAxis(1, 0, 0, view.pitch));
+}
+function vfovFor(aspect) {
+  const f = S.fov * D2R;
+  return aspect >= 1 ? 2 * Math.atan(Math.tan(f / 2) / aspect) : f;
+}
+
+function render() {
+  if (!gl || ctxLost || gl.isContextLost()) return;
+  const w = canvas.width, h = canvas.height;
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0.02, 0.03, 0.05, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!tex) return;
+  gl.useProgram(prog);
+  const mvp = mul4(perspective(vfovFor(w / h), w / h, 0.1, 100), viewMatrix(cameraQuat()));
+  gl.uniformMatrix4fv(uni.mvp, false, mvp);
+  gl.uniform1f(uni.lat, latSpan);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(uni.tex, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(aUV); gl.vertexAttribPointer(aUV, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
+}
+
+/* ---------------- Canvas sizing / layout ---------------- */
+let frameCss = { w: 300, h: 500 };
+function limitSize(w, h) {
+  const s = Math.min(1, maxDim / w, maxDim / h);
+  return [Math.max(2, Math.floor(w * s)), Math.max(2, Math.floor(h * s))];
+}
+function setBuffer(w, h) { [w, h] = limitSize(w, h); if (canvas.width !== w) canvas.width = w; if (canvas.height !== h) canvas.height = h; }
+function applyDisplayBuffer() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  setBuffer(Math.round(frameCss.w * dpr), Math.round(frameCss.h * dpr));
+}
+function layout() {
+  const aw = window.innerWidth, ah = window.innerHeight, a = AR[S.ar].w / AR[S.ar].h;
+  const w = Math.floor(Math.min(aw, ah * a)), h = Math.floor(w / a);
+  frameEl.style.width = w + 'px'; frameEl.style.height = h + 'px';
+  frameCss = { w, h };
+  if (recState === 'idle') applyDisplayBuffer(); // while recording the buffer keeps its dedicated resolution
+  needsRender = true;
+}
+function recDims(arKey = S.ar, base = S.res) {
+  const a = AR[arKey]; let w, h;
+  if (a.w < a.h) { w = base; h = Math.round(base * a.h / a.w); } else { h = base; w = Math.round(base * a.w / a.h); }
+  return [w - (w % 2), h - (h % 2)];
+}
+
+/* ---------------- Texture upload ---------------- */
+const isPOT = n => (n & (n - 1)) === 0;
+function fitSize(w, h) {
+  const s = Math.min(1, maxTex / w, maxTex / h, Math.sqrt(PIXEL_BUDGET / (w * h)));
+  return s >= 1 ? { w, h } : { w: Math.max(1, Math.floor(w * s)), h: Math.max(1, Math.floor(h * s)) };
+}
+function stepDown(src, w, h, tw, th) { // progressive halving keeps the result sharp (box-like filtering)
+  let cur = src, cw = w, ch = h;
+  while (cw > tw || ch > th) {
+    const nw = Math.max(tw, Math.ceil(cw / 2)), nh = Math.max(th, Math.ceil(ch / 2));
+    const c = document.createElement('canvas'); c.width = nw; c.height = nh;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(cur, 0, 0, nw, nh);
+    if (cur !== src && cur instanceof HTMLCanvasElement) { cur.width = cur.height = 0; }
+    cur = c; cw = nw; ch = nh;
+  }
+  return cur;
+}
+function freeSource(s) { try { if (s && s.close) s.close(); else if (s instanceof HTMLCanvasElement) { s.width = s.height = 0; } } catch (e) { } }
+
+async function decodeImage(file) {
+  let bmp = null, img = null, url = null, w, h;
+  if (window.createImageBitmap) { try { bmp = await createImageBitmap(file); w = bmp.width; h = bmp.height; } catch (e) { bmp = null; } }
+  if (!bmp) {
+    url = URL.createObjectURL(file); img = new Image(); img.src = url;
+    try { await img.decode(); } catch (e) {
+      await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('This file could not be decoded as an image.')); });
+    }
+    w = img.naturalWidth; h = img.naturalHeight;
+  }
+  const done = (source, tw, th) => { if (url) URL.revokeObjectURL(url); return { source, w: tw, h: th, origW: w, origH: h }; };
+  if (!w || !h) throw new Error('Empty image.');
+  const t = fitSize(w, h);
+  if (t.w === w && t.h === h) return done(bmp || img, w, h);
+
+  // Downscale ONLY because of hardware limits / memory budget.
+  let scaled = null;
+  if (bmp) {
+    try {
+      const r = await createImageBitmap(file, { resizeWidth: t.w, resizeHeight: t.h, resizeQuality: 'high' });
+      if (r.width === t.w && r.height === t.h) scaled = r; else r.close();
+    } catch (e) { }
+  }
+  if (!scaled) {
+    try { scaled = stepDown(bmp || img, w, h, t.w, t.h); }
+    catch (e) { if (w <= maxTex && h <= maxTex) { return done(bmp || img, w, h); } throw e; }
+  }
+  if (bmp) bmp.close();
+  return done(scaled, t.w, t.h);
+}
+
+function uploadPanorama(source, w, h, meta) {
+  if (!gl || ctxLost) throw new Error('Graphics context unavailable.');
+  let cur = source, cw = w, ch = h, newTex = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    while (gl.getError() !== gl.NO_ERROR) { }
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const npotOK = isGL2 || (isPOT(cw) && isPOT(ch));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, npotOK ? gl.REPEAT : gl.CLAMP_TO_EDGE); // REPEAT => seamless 360° wrap
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, npotOK ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, maxAniso));
+    let err = gl.NO_ERROR;
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cur); err = gl.getError(); } catch (e) { err = -1; }
+    if (err === gl.NO_ERROR) {
+      if (npotOK) gl.generateMipmap(gl.TEXTURE_2D);
+      err = gl.getError();
+    }
+    if (err === gl.NO_ERROR) { newTex = t; break; }
+    gl.deleteTexture(t);
+    // Out of memory / too large: halve and retry
+    const nw = Math.max(1, Math.floor(cw / 2)), nh = Math.max(1, Math.floor(ch / 2));
+    const next = stepDown(cur, cw, ch, nw, nh);
+    if (cur !== source) freeSource(cur);
+    cur = next; cw = nw; ch = nh;
+  }
+  if (!newTex) throw new Error('The GPU could not allocate a texture for this image.');
+  if (tex) gl.deleteTexture(tex); // release previous GPU memory
+  tex = newTex;
+  const ow = meta.origW || w, oh = meta.origH || h, aspect = ow / oh;
+  latSpan = aspect > 2.02 ? Math.min(Math.PI, 2 * Math.PI / aspect) : Math.PI; // partial-height panoramas keep correct proportions
+  texInfo = { w: cw, h: ch, ow, oh, name: meta.name };
+  if (cur !== source) freeSource(cur);
+  S.hasImage = true;
+  $('empty').hidden = true;
+  updateImgInfo(); updateUI(); needsRender = true;
+}
+function updateImgInfo() {
+  if (!texInfo) { $('imgInfo').textContent = 'No image loaded.'; return; }
+  const scaled = texInfo.w !== texInfo.ow || texInfo.h !== texInfo.oh;
+  $('imgInfo').innerHTML = '<b>' + escapeHTML(texInfo.name) + '</b><br>Original ' + texInfo.ow + '×' + texInfo.oh +
+    ' · GPU texture ' + texInfo.w + '×' + texInfo.h + (scaled ? ' (scaled to fit hardware limits)' : ' (full resolution)') +
+    '<br>GPU max texture size: ' + maxTex + 'px · ' + (isGL2 ? 'WebGL2' : 'WebGL1') + (maxAniso > 1 ? ' · anisotropic ×' + Math.min(16, maxAniso) : '');
+}
+function escapeHTML(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ---------------- Loading sources ---------------- */
+async function loadFile(file) {
+  if (!file) return;
+  if (recState !== 'idle') { toast('Stop the recording before changing the image.'); return; }
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)) { toast('Unsupported file. Use JPG, PNG or WebP.'); return; }
+  showLoading('Decoding panorama…');
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const d = await decodeImage(file);
+    showLoading('Uploading to GPU…');
+    await new Promise(r => setTimeout(r, 30));
+    try { uploadPanorama(d.source, d.w, d.h, { origW: d.origW, origH: d.origH, name: file.name }); }
+    finally { freeSource(d.source); }
+    S.source = { type: 'file', file };
+    calibrate(true);
+    toast(texInfo.w !== texInfo.ow ? 'Loaded (scaled to GPU limit ' + maxTex + 'px).' : 'Loaded at full resolution.');
+  } catch (e) {
+    console.error(e); toast('Could not load image: ' + (e.message || e), 5000);
+  } finally { hideLoading(); }
+}
+
+function makeDemo() {
+  const W = 4096, H = 2048, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  let g = x.createLinearGradient(0, 0, 0, H / 2); g.addColorStop(0, '#0b1b4a'); g.addColorStop(.6, '#3b6fd1'); g.addColorStop(1, '#ffb36b');
+  x.fillStyle = g; x.fillRect(0, 0, W, H / 2);
+  g = x.createLinearGradient(0, H / 2, 0, H); g.addColorStop(0, '#31503a'); g.addColorStop(1, '#0b0f0d');
+  x.fillStyle = g; x.fillRect(0, H / 2, W, H / 2);
+  x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.28)';
+  for (let d = -180; d < 180; d += 15) { const px = (d / 360 + .5) * W; x.beginPath(); x.moveTo(px, 0); x.lineTo(px, H); x.stroke(); }
+  for (let l = -75; l <= 75; l += 15) { const py = (.5 - l / 180) * H; x.beginPath(); x.moveTo(0, py); x.lineTo(W, py); x.stroke(); }
+  x.lineWidth = 6; x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(0, H / 2); x.lineTo(W, H / 2); x.stroke();
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 64px system-ui,sans-serif';
+  for (let d = -180; d < 180; d += 30) {
+    const px = (d / 360 + .5) * W, t = (d > 0 ? '+' : '') + d + '°';
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.fillText(t, px + 3, H / 2 - 57); x.fillStyle = '#fff'; x.fillText(t, px, H / 2 - 60);
+  }
+  const marks = [[0, 'FRONT', '#ff5470'], [90, 'RIGHT →', '#1fb89c'], [-90, '← LEFT', '#e0a526'], [180, 'BACK', '#8b6cf0']];
+  x.font = 'bold 150px system-ui,sans-serif';
+  const block = (px, t, col, lat) => {
+    const py = (.5 - lat / 180) * H, tw = x.measureText(t).width + 80;
+    x.fillStyle = col; x.beginPath(); x.roundRect ? x.roundRect(px - tw / 2, py - 110, tw, 220, 40) : x.rect(px - tw / 2, py - 110, tw, 220); x.fill();
+    x.fillStyle = '#fff'; x.fillText(t, px, py + 6);
+  };
+  for (const [d, t, col] of marks) {
+    const px = (d / 360 + .5) * W;
+    if (d === 180) { block(0, t, col, 22); block(W, t, col, 22); } else block(px, t, col, 22);
+  }
+  x.font = 'bold 110px system-ui,sans-serif';
+  block(W * .5, '↑ UP', '#2a3a66', 62); block(W * .5, '↓ DOWN', '#222', -62);
+  return c;
+}
+function loadDemo() {
+  if (recState !== 'idle') return;
+  try {
+    const c = makeDemo();
+    try { uploadPanorama(c, c.width, c.height, { name: 'Demo panorama (generated)' }); } finally { freeSource(c); }
+    S.source = { type: 'demo' }; calibrate(true);
+    toast('Demo loaded. Tap the Gyro button, then move your phone.');
+  } catch (e) { toast('Demo failed: ' + e.message, 5000); }
+}
+async function reloadCurrent() {
+  if (!S.source) return;
+  if (S.source.type === 'demo') loadDemo(); else await loadFile(S.source.file);
+}
+
+/* =====================================================================
+   Gyroscope
+   ===================================================================== */
+let sensorTimer = null;
+function setSensor(kind, text) {
+  $('sensorDot').className = 'dot ' + kind; $('sensorText').textContent = text;
+}
+const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+
+function onOrient(e) {
+  if (e.alpha == null && e.beta == null && e.gamma == null) return;
+  const a = (e.alpha || 0) * D2R, b = (e.beta || 0) * D2R, g = (e.gamma || 0) * D2R, o = screenAngle() * D2R;
+  let q = qEulerYXZ(b, a, -g);
+  q = qMul(q, Q_CAM);
+  q = qMul(q, qAxis(0, 0, 1, -o));
+  if (qDot(q, gyro.qTarget) < 0) q = [-q[0], -q[1], -q[2], -q[3]];
+  gyro.qTarget = q;
+  if (!gyro.have) {
+    gyro.qCur = q.slice(); gyro.have = true; clearTimeout(sensorTimer);
+    calibrate(true); setSensor('on', 'Gyro active'); needsRender = true;
+  }
+}
+async function enableGyro() {
+  if (gyro.active) return;
+  if (!window.isSecureContext) { setSensor('err', 'Needs HTTPS'); toast('Motion sensors require a secure (HTTPS) page.', 5000); return; }
+  if (typeof DeviceOrientationEvent === 'undefined') { setSensor('err', 'No sensor API'); toast('This browser has no device orientation support. Drag to look around.', 5000); return; }
+  setSensor('wait', 'Requesting…');
+  try {
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') { // iOS 13+: must come from a user gesture
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') { setSensor('err', 'Permission denied'); toast('Motion access denied. On iOS: Settings › Safari › Motion & Orientation Access.', 6000); return; }
+    }
+  } catch (err) { setSensor('err', 'Permission error'); toast('Could not get motion permission: ' + (err.message || err), 5000); return; }
+  gyro.active = true; gyro.have = false;
+  window.addEventListener('deviceorientation', onOrient, true);
+  $('btnGyro').classList.add('on'); setSensor('wait', 'Waiting for sensor…');
+  clearTimeout(sensorTimer);
+  sensorTimer = setTimeout(() => {
+    if (!gyro.have) { disableGyro(true); setSensor('err', 'No sensor data'); toast('No motion data received — this device has no usable gyroscope. Drag to look around.', 5500); }
+  }, 2200);
+  requestWake();
+}
+function disableGyro(silent) {
+  if (!gyro.active) return;
+  if (gyro.have) { // hand the current direction to the touch controller for continuity
+    const q = cameraQuat(), f = qRot(q, [0, 0, -1]);
+    view.yaw = headingOf(q); view.pitch = Math.asin(clamp(f[1], -1, 1));
+  }
+  window.removeEventListener('deviceorientation', onOrient, true);
+  clearTimeout(sensorTimer);
+  gyro.active = false; gyro.have = false;
+  $('btnGyro').classList.remove('on');
+  if (!silent) setSensor('', 'Gyro off');
+  releaseWakeIfIdle(); needsRender = true;
+}
+function calibrate(silent) {
+  if (gyro.active && gyro.have) view.yawOff = -headingOf(gyro.qCur);
+  else { view.yaw = 0; view.pitch = 0; }
+  needsRender = true;
+  if (!silent) toast('Calibrated: your current direction is now the image center.');
+}
+
+/* Screen wake lock (best effort) */
+let wake = null;
+async function requestWake() {
+  try {
+    if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+  } catch (e) { }
+}
+function releaseWakeIfIdle() { if (!gyro.active && recState === 'idle' && wake) { wake.release().catch(() => { }); wake = null; } }
+
+/* =====================================================================
+   Pointer interaction (drag / pinch / wheel / tap-to-hide-UI)
+   ===================================================================== */
+const stage = $('stage');
+const ptrs = new Map(); let tapInfo = null, pinchD = 0;
+stage.addEventListener('pointerdown', e => {
+  stage.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  tapInfo = ptrs.size === 1 ? { t: performance.now(), moved: 0 } : null;
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); }
+});
+stage.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchD > 0 && d > 0) setFov(S.fov * pinchD / d); pinchD = d; return;
+  }
+  if (tapInfo) tapInfo.moved += Math.abs(dx) + Math.abs(dy);
+  if (!S.hasImage) return;
+  const k = vfovFor(frameCss.w / frameCss.h) / frameCss.h; // radians per CSS pixel
+  if (gyro.active && gyro.have) { if (recState !== 'recording') { view.yawOff -= dx * k; needsRender = true; } }
+  else { view.yaw -= dx * k; view.pitch = clamp(view.pitch + dy * k, -89 * D2R, 89 * D2R); needsRender = true; }
+});
+function endPtr(e) {
+  const had = ptrs.delete(e.pointerId);
+  if (had && tapInfo && ptrs.size === 0 && tapInfo.moved < 8 && performance.now() - tapInfo.t < 350 && S.hasImage) document.body.classList.toggle('clean');
+  if (ptrs.size < 2) pinchD = 0;
+  tapInfo = null;
+}
+stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
+stage.addEventListener('wheel', e => { e.preventDefault(); setFov(S.fov + e.deltaY * 0.05); }, { passive: false });
+function setFov(v) {
+  S.fov = clamp(Math.round(v), 50, 130); $('fov').value = S.fov; $('fovOut').textContent = S.fov + '°'; needsRender = true;
+}
+
+/* =====================================================================
+   Recording (WebGL canvas → captureStream → MediaRecorder)
+   ===================================================================== */
+const rec = { supported: false, mime: '', recorder: null, stream: null, chunks: [], t0: 0, timer: null, url: null, blob: null, dims: [0, 0], ext: 'webm', cd: null };
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return null;
+  const webm = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm;codecs=h264', 'video/webm'];
+  const mp4 = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4'];
+  if (isMobile) { const t = webm[0]; webm[0] = webm[1]; webm[1] = t; } // VP8 is lighter on phone encoders
+  for (const m of [...webm, ...mp4]) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) { } }
+  return '';
+}
+
+function startFlow() {
+  if (!S.hasImage) { toast('Load a panorama first.'); return; }
+  if (!rec.supported) { toast('Video recording is not supported in this browser.', 5000); return; }
+  if (ctxLost) { toast('Graphics context lost — please wait.'); return; }
+  if (S.countdown > 0) {
+    recState = 'countdown'; let n = S.countdown; showCount(n); updateUI();
+    rec.cd = setInterval(() => { n--; if (n <= 0) { clearInterval(rec.cd); hideCount(); beginRecording(); } else showCount(n); }, 1000);
+  } else beginRecording();
+}
+function cancelCountdown() { clearInterval(rec.cd); hideCount(); recState = 'idle'; updateUI(); }
+function showCount(n) { const c = $('count'); c.textContent = n; c.classList.add('show'); }
+function hideCount() { $('count').classList.remove('show'); }
+
+function beginRecording() {
+  try {
+    revokeVideo();
+    const [w, h] = recDims();
+    rec.dims = [w, h];
+    recState = 'recording';
+    setBuffer(w, h); // dedicated recording resolution, correct aspect → correct perspective
+    needsRender = true; render();
+    const fps = S.fps;
+    rec.stream = canvas.captureStream(fps);
+    const bps = clamp(Math.round(canvas.width * canvas.height * fps * 0.15), 4e6, 30e6);
+    rec.mime = pickMime() || '';
+    const tries = [];
+    if (rec.mime) tries.push({ mimeType: rec.mime, videoBitsPerSecond: bps }, { mimeType: rec.mime });
+    tries.push(undefined);
+    let r = null, lastErr = null;
+    for (const o of tries) { try { r = o ? new MediaRecorder(rec.stream, o) : new MediaRecorder(rec.stream); break; } catch (e) { lastErr = e; } }
+    if (!r) throw lastErr || new Error('MediaRecorder could not be created.');
+    rec.recorder = r; rec.chunks = [];
+    r.ondataavailable = ev => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); };
+    r.onerror = ev => { console.error(ev); toast('Recording error: ' + ((ev.error && ev.error.message) || 'unknown'), 5000); stopRecording(); };
+    r.onstop = finalizeRecording;
+    r.start(500);
+    rec.t0 = performance.now();
+    $('recTime').textContent = '00:00';
+    rec.timer = setInterval(() => { $('recTime').textContent = fmtTime(performance.now() - rec.t0); }, 250);
+    requestWake(); updateUI();
+  } catch (e) {
+    console.error(e); toast('Cannot start recording: ' + (e.message || e), 5500);
+    cleanupRecorder(); recState = 'idle'; applyDisplayBuffer(); updateUI(); needsRender = true;
+  }
+}
+function stopRecording() {
+  if (recState === 'countdown') { cancelCountdown(); return; }
+  if (recState !== 'recording') return;
+  recState = 'finalizing'; updateUI();
+  clearInterval(rec.timer);
+  rec.duration = performance.now() - rec.t0;
+  try { if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop(); else finalizeRecording(); }
+  catch (e) { finalizeRecording(); }
+}
+function cleanupRecorder() {
+  clearInterval(rec.timer);
+  if (rec.stream) { rec.stream.getTracks().forEach(t => t.stop()); rec.stream = null; }
+  if (rec.recorder) { rec.recorder.ondataavailable = rec.recorder.onstop = rec.recorder.onerror = null; rec.recorder = null; }
+}
+function finalizeRecording() {
+  const type = ((rec.recorder && rec.recorder.mimeType) || rec.mime || 'video/webm').split(';')[0];
+  const chunks = rec.chunks; rec.chunks = [];
+  cleanupRecorder();
+  recState = 'idle'; applyDisplayBuffer(); needsRender = true; updateUI(); releaseWakeIfIdle();
+  const blob = new Blob(chunks, { type });
+  if (!blob.size) { toast('The recording is empty. Try again, or choose a lower resolution.', 5500); return; }
+  rec.ext = /mp4/.test(type) ? 'mp4' : 'webm';
+  showVideo(blob, rec.duration || 0);
+}
+
+/* ---------------- Video preview / export ---------------- */
+function revokeVideo() {
+  const v = $('preview'); v.pause(); v.removeAttribute('src'); v.load();
+  if (rec.url) { URL.revokeObjectURL(rec.url); rec.url = null; }
+  rec.blob = null;
+}
+function showVideo(blob, dur) {
+  rec.blob = blob; rec.url = URL.createObjectURL(blob);
+  const v = $('preview');
+  v.src = rec.url; v.muted = true; v.loop = true;
+  v.onloadedmetadata = () => { // MediaRecorder WebM has no duration header: force the browser to compute it
+    if (v.duration === Infinity) { v.currentTime = 1e101; v.ontimeupdate = () => { v.ontimeupdate = null; v.currentTime = 0; }; }
+  };
+  v.play().catch(() => { });
+  $('videoMeta').textContent = rec.ext.toUpperCase() + ' · ' + rec.dims[0] + '×' + rec.dims[1] + ' · ' + S.ar + ' · ' + fmtTime(dur) + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB';
+  $('btnShareVideo').hidden = !(navigator.canShare && navigator.canShare({ files: [new File([blob], 'x.' + rec.ext, { type: blob.type })] }));
+  $('videoModal').classList.add('open');
+}
+function closeVideo() { $('videoModal').classList.remove('open'); revokeVideo(); }
+$('btnDlVideo').onclick = () => { if (rec.url) { downloadURL(rec.url, 'panorama-' + stamp() + '.' + rec.ext); toast('Saving video…'); } };
+$('btnShareVideo').onclick = async () => {
+  try { await navigator.share({ files: [new File([rec.blob], 'panorama-' + stamp() + '.' + rec.ext, { type: rec.blob.type })], title: 'Panorama video' }); }
+  catch (e) { if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message); }
+};
+$('btnCloseVideo').onclick = closeVideo;
+
+/* =====================================================================
+   Screenshot
+   ===================================================================== */
+const shot = { blob: null, url: null };
+function toBlobP(type) { return new Promise(res => canvas.toBlob(res, type)); }
+async function takeScreenshot() {
+  if (!S.hasImage) { toast('Load a panorama first.'); return; }
+  if (recState === 'finalizing' || recState === 'countdown') return;
+  try {
+    let blob;
+    if (recState === 'recording') { render(); blob = await toBlobP('image/png'); }
+    else {
+      const a = AR[S.ar], L = Math.min(3200, maxDim), r = a.w / a.h;
+      const w = r >= 1 ? L : Math.round(L * r), h = r >= 1 ? Math.round(L / r) : L;
+      setBuffer(w, h); render();
+      const p = toBlobP('image/png'); // snapshot is taken synchronously, before the buffer is presented
+      blob = await p;
+      var sw = canvas.width, sh = canvas.height;
+      applyDisplayBuffer(); needsRender = true;
+    }
+    if (!blob) throw new Error('Canvas export failed.');
+    if (shot.url) URL.revokeObjectURL(shot.url);
+    shot.blob = blob; shot.url = URL.createObjectURL(blob);
+    $('shotImg').src = shot.url;
+    $('shotMeta').textContent = 'PNG · ' + (sw || canvas.width) + '×' + (sh || canvas.height) + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB';
+    $('shotModal').classList.add('open');
+  } catch (e) { console.error(e); toast('Screenshot failed: ' + (e.message || e), 5000); applyDisplayBuffer(); needsRender = true; }
+}
+function downloadShot() { if (shot.url) downloadURL(shot.url, 'panorama-' + stamp() + '.png'); }
+async function copyShot() {
+  if (!shot.blob) return;
+  try {
+    if (!navigator.clipboard || !window.ClipboardItem) throw new Error('Clipboard API unavailable');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': shot.blob })]);
+    toast('Screenshot copied to clipboard.');
+  } catch (e) {
+    toast('Clipboard not available (' + (e.name === 'NotAllowedError' ? 'permission denied' : (e.message || 'unsupported')) + '). Downloading instead.', 4500);
+    downloadShot();
+  }
+}
+function closeShot() {
+  $('shotModal').classList.remove('open'); $('shotImg').removeAttribute('src');
+  if (shot.url) { URL.revokeObjectURL(shot.url); shot.url = null; } shot.blob = null;
+}
+$('btnCopyShot').onclick = copyShot; $('btnDlShot').onclick = downloadShot; $('btnCloseShot').onclick = closeShot;
+
+/* =====================================================================
+   UI wiring
+   ===================================================================== */
+function updateUI() {
+  const idle = recState === 'idle', recording = recState === 'recording';
+  const rb = $('btnRec');
+  rb.classList.toggle('active', recording || recState === 'countdown');
+  $('recLabel').textContent = !rec.supported ? 'RECORDING UNSUPPORTED' : recording ? 'STOP RECORDING' : recState === 'countdown' ? 'CANCEL' : recState === 'finalizing' ? 'FINALIZING…' : 'START RECORDING';
+  rb.disabled = recState === 'finalizing' || !rec.supported;
+  $('recChip').hidden = !recording;
+  frameEl.classList.toggle('rec', recording);
+  document.querySelectorAll('#aspectRow .btn').forEach(b => { b.disabled = !idle; b.classList.toggle('on', b.dataset.ar === S.ar); });
+  $('btnOpen').disabled = !idle; $('btnReplace').disabled = !idle; $('btnPick').disabled = !idle;
+  $('res').disabled = !idle; $('fps').disabled = !idle; $('cd').disabled = !idle;
+  $('btnCal').disabled = false;
+  const [dw, dh] = recDims(); $('frameTag').textContent = S.ar + ' · ' + (recording ? rec.dims[0] + '×' + rec.dims[1] : dw + '×' + dh);
+  if (!S.hasImage) $('empty').hidden = false;
+}
+
+function openFilePicker() { if (recState !== 'idle') return; $('file').click(); }
+$('btnPick').onclick = $('btnOpen').onclick = $('btnReplace').onclick = openFilePicker;
+$('file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; closeSheet(); loadFile(f); });
+$('btnDemo').onclick = loadDemo;
+$('btnGyro').onclick = () => { if (gyro.active) { disableGyro(); } else enableGyro(); };
+$('btnCal').onclick = () => calibrate(false);
+$('btnShot').onclick = takeScreenshot;
+$('btnRec').onclick = () => { if (recState === 'recording') stopRecording(); else if (recState === 'countdown') cancelCountdown(); else if (recState === 'idle') startFlow(); };
+document.querySelectorAll('#aspectRow .btn').forEach(b => b.onclick = () => {
+  if (recState !== 'idle') return; S.ar = b.dataset.ar; layout(); updateUI();
+});
+
+function openSheet() { $('sheet').classList.add('open'); $('scrim').classList.add('show'); }
+function closeSheet() { $('sheet').classList.remove('open'); $('scrim').classList.remove('show'); }
+$('btnSettings').onclick = openSheet; $('scrim').onclick = closeSheet; $('btnSheetClose').onclick = closeSheet;
+$('fov').oninput = e => setFov(+e.target.value);
+$('smooth').oninput = e => { S.smooth = +e.target.value; $('smoothOut').textContent = S.smooth + '%'; gyro.tau = 0.008 + (S.smooth / 100) * 0.13; };
+$('res').onchange = e => { S.res = +e.target.value; updateUI(); };
+$('fps').onchange = e => { S.fps = +e.target.value; };
+$('cd').onchange = e => { S.countdown = +e.target.value; };
+
+// Drag & drop (desktop)
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; $('drop').classList.add('show'); });
+window.addEventListener('dragleave', e => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; $('drop').classList.remove('show'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('drop').classList.remove('show'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(layout, 250));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && recState === 'recording') { stopRecording(); toast('Recording stopped because the page was hidden.', 5000); }
+  if (!document.hidden && (gyro.active || recState === 'recording')) requestWake();
+});
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeSheet(); if ($('shotModal').classList.contains('open')) closeShot(); if ($('videoModal').classList.contains('open')) closeVideo(); }
+});
+
+/* ---------------- Main loop ---------------- */
+let lastT = performance.now();
+function loop(t) {
+  requestAnimationFrame(loop);
+  const dt = clamp((t - lastT) / 1000, 0, 0.1); lastT = t;
+  const gyroLive = gyro.active && gyro.have;
+  if (gyroLive) { // time-based low-pass filter on the orientation quaternion → smooth, jitter-free camera
+    const k = 1 - Math.exp(-dt / gyro.tau);
+    let tq = gyro.qTarget; if (qDot(gyro.qCur, tq) < 0) tq = [-tq[0], -tq[1], -tq[2], -tq[3]];
+    gyro.qCur = qNorm([gyro.qCur[0] + (tq[0] - gyro.qCur[0]) * k, gyro.qCur[1] + (tq[1] - gyro.qCur[1]) * k,
+      gyro.qCur[2] + (tq[2] - gyro.qCur[2]) * k, gyro.qCur[3] + (tq[3] - gyro.qCur[3]) * k]);
+  }
+  if (needsRender || gyroLive || recState === 'recording') { needsRender = false; render(); }
+}
+
+/* ---------------- Context loss handling ---------------- */
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); ctxLost = true; tex = null;
+  if (recState === 'recording') stopRecording();
+  toast('Graphics context lost. Restoring…', 4000);
+});
+canvas.addEventListener('webglcontextrestored', async () => {
+  try { setupGL(); ctxLost = false; tex = null; await reloadCurrent(); needsRender = true; }
+  catch (e) { toast('Could not restore graphics: ' + e.message, 6000); }
+});
+
+/* ---------------- Init ---------------- */
+(function init() {
+  rec.mime = pickMime(); rec.supported = rec.mime !== null;
+  try { createContext(); setupGL(); }
+  catch (e) {
+    const f = $('fatal'); f.hidden = false; f.textContent = e.message;
+    $('btnPick').disabled = true; $('btnDemo').disabled = true; $('btnRec').disabled = true; $('btnShot').disabled = true;
+    console.error(e); return;
+  }
+  const sensorOK = typeof DeviceOrientationEvent !== 'undefined';
+  setSensor('', sensorOK ? 'Gyro off' : 'No gyro API');
+  $('sysInfo').innerHTML = '<b>Video format:</b> ' + (rec.supported ? (rec.mime || 'browser default') : 'recording unsupported in this browser') +
+    '<br><b>GPU max texture:</b> ' + maxTex + 'px · <b>max render size:</b> ' + maxDim + 'px · ' + (isGL2 ? 'WebGL2' : 'WebGL1') +
+    '<br><b>Secure context:</b> ' + (window.isSecureContext ? 'yes' : 'NO — sensors need HTTPS');
+  $('smooth').dispatchEvent(new Event('input'));
+  if (!rec.supported) { $('btnRec').disabled = true; $('recLabel').textContent = 'RECORDING UNSUPPORTED'; }
+  layout(); updateUI();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
